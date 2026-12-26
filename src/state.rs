@@ -57,8 +57,8 @@ impl Status {
             let seconds = u32::from(level) * seconds_per_percent;
             match seconds {
                 0..3600 => text.push_str("\nLess than 1 hour left"),
-                3600..5400 => text.push_str("\n~1 hour left"),
-                _ => text.push_str(&format!("\n~{} hours left", (seconds + 1800) / 3600)),
+                3600..5400 => text.push_str("\nAbout 1 hour left"),
+                _ => text.push_str(&format!("\nAbout {} hours left", (seconds + 1800) / 3600)),
             }
         }
         text
@@ -154,13 +154,16 @@ mod tests {
         };
         assert_eq!(
             s.battery_text(RATED_SECONDS_PER_PERCENT),
-            "98%\n~118 hours left"
+            "98%\nAbout 118 hours left"
         );
         s.battery = Some(20);
-        assert_eq!(s.battery_text(3600), "20% · Low battery\n~20 hours left");
+        assert_eq!(
+            s.battery_text(3600),
+            "20% · Low battery\nAbout 20 hours left"
+        );
         s.battery = Some(1);
         assert!(s.battery_text(1800).ends_with("\nLess than 1 hour left"));
-        assert!(s.battery_text(3600).ends_with("\n~1 hour left"));
+        assert!(s.battery_text(3600).ends_with("\nAbout 1 hour left"));
         s.charging = Some(true);
         assert_eq!(s.battery_text(3600), "1% · Charging");
         s.charging = None;
