@@ -40,30 +40,38 @@ fn battery_pixels(s: Status, size: i32, light: bool) -> Result<Vec<u8>> {
     };
     let mut pixels = raster(battery(s), size, rgb)?;
     if s.muted == Some(true) {
-        mute_badge(&mut pixels, size);
+        mute_badge(&mut pixels, size, light);
     }
     Ok(pixels)
 }
 
-fn mute_badge(pixels: &mut [u8], size: i32) {
-    // An odd diameter keeps the × centered on a whole pixel at every DPI.
-    let half = (size - 1) / 4;
-    let radius = half as f32 + 0.5;
-    let center = (size - 1 - half) as f32;
+fn mute_badge(pixels: &mut [u8], size: i32, light: bool) {
+    // A filled microphone and slash on a 10 by 13 grid, anchored at bottom right.
+    let scale = (size / 2) as f32 / 10.0;
+    let [b, g, r] = if light {
+        [38, 14, 202]
+    } else {
+        [102, 102, 255]
+    };
     let (pixels, _) = pixels.as_chunks_mut::<4>();
     for (i, pixel) in pixels.iter_mut().enumerate() {
-        let x = ((i as i32 % size) as f32 - center).abs();
-        let y = ((i as i32 / size) as f32 - center).abs();
-        let distance = (x * x + y * y).sqrt();
-        if distance > 1.18 * radius {
+        let x = 5.0 - ((size - 1 - i as i32 % size) as f32 + 0.5) / scale;
+        let y = 13.0 - ((size - 1 - i as i32 / size) as f32 + 0.5) / scale;
+        if x < -5.0 || y < -1.2 {
             continue;
         }
-        let alpha = (radius + 0.5 - distance).clamp(0.0, 1.0);
-        let diagonal = (x - y).abs() * std::f32::consts::FRAC_1_SQRT_2;
-        let cross = (0.16 * radius + 0.5 - diagonal)
-            .min(0.765 * radius + 0.5 - distance)
-            .clamp(0.0, 1.0);
-        *pixel = [43.0, 24.0, 220.0, 255.0].map(|c| ((c + (255.0 - c) * cross) * alpha) as u8);
+        let capsule = x.hypot(((y - 4.0).abs() - 2.0).max(0.0)) - 2.0;
+        let cradle = ((x.hypot((y - 6.0).max(0.0)) - 3.8).abs() - 0.8).max(5.0 - y);
+        let stem = (x.abs() - 0.85).max(9.5 - y);
+        let mic = capsule.min(cradle).min(stem);
+        let t = ((y - x - 6.0) * 0.5).clamp(-4.25, 4.25);
+        let slash = (x + t).hypot(y - t - 6.0) - 0.75;
+        if mic < 1.2 || slash < 1.0 || (5.0..10.0).contains(&y) {
+            // Cut a narrow gap on either side of the slash.
+            let d = slash.min(mic.max(0.7 - slash));
+            let alpha = (0.5 - d * scale).clamp(0.0, 1.0);
+            *pixel = [b, g, r, (255.0 * alpha) as u8];
+        }
     }
 }
 
@@ -152,12 +160,15 @@ mod tests {
                     let (muted, _) = marked.as_chunks::<4>();
                     let (normal, _) = plain.as_chunks::<4>();
                     let width = size as usize;
-                    let center = width - 1 - (width - 1) / 4;
-                    let row = &muted[center * width..][..width];
-                    assert_eq!(row[center], [255; 4]);
-                    // The left half of the gauge must stay visible and stationary.
+                    // The capsule and stem should be visible above and below the slash.
+                    let center = width * 3 / 4;
+                    for y in [width * 9 / 20, width - 1] {
+                        let [_, g, r, a] = muted[y * width + center];
+                        assert!(r > g && a >= 127);
+                    }
+                    // Leave the left half of the gauge and the top of the battery untouched.
                     for (i, (m, p)) in muted.iter().zip(normal).enumerate() {
-                        if i % width < width / 2 || i / width < width / 2 {
+                        if i % width < width / 2 || i / width < width / 4 {
                             assert_eq!(m, p);
                         }
                     }
@@ -165,7 +176,7 @@ mod tests {
                         muted
                             .iter()
                             .zip(normal)
-                            .any(|(m, p)| m[2] > m[1] && m[3] == 255 && p[3] == 0)
+                            .any(|(m, p)| m[2] > m[1] && m[3] >= 200 && p[3] == 0)
                     );
                 }
             }

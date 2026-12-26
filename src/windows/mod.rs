@@ -1,5 +1,6 @@
 mod audio;
 mod icons;
+mod lifecycle;
 mod prefs;
 mod tray;
 
@@ -7,6 +8,7 @@ use crate::{
     headset::Receiver,
     state::{Discharge, Event, LowAlert, Status, sync_target},
 };
+use lifecycle::log;
 use std::{
     cell::RefCell,
     sync::{OnceLock, mpsc::TryRecvError},
@@ -18,7 +20,7 @@ use windows::{
         System::{Com::*, LibraryLoader::GetModuleHandleW, Threading::CreateMutexW},
         UI::{HiDpi::*, WindowsAndMessaging::*},
     },
-    core::{HSTRING, Result, w},
+    core::{Result, w},
 };
 
 const TRAY: u32 = WM_APP + 1;
@@ -50,6 +52,7 @@ struct App {
     synced: Option<bool>,
     alert: LowAlert,
     retries: u8,
+    icon_visible: Option<bool>,
 }
 
 impl App {
@@ -187,9 +190,17 @@ impl App {
     }
 
     fn draw(&mut self) {
-        if tray::render(self.window, self.status, &self.summary()).is_err() {
+        if let Err(error) = tray::render(self.window, self.status, &self.summary()) {
+            if self.icon_visible != Some(false) {
+                log(&format!("Tray icon unavailable ({error}). Retrying"));
+                self.icon_visible = Some(false);
+            }
             schedule(self.window, REDRAW as usize, 3000);
             return;
+        }
+        if self.icon_visible != Some(true) {
+            log("Tray icon registered");
+            self.icon_visible = Some(true);
         }
         if self.alert.update(self.status, prefs::threshold()) {
             tray::notify(
@@ -218,7 +229,10 @@ impl App {
             level if crate::state::ALERT_LEVELS.contains(&level) => {
                 prefs::set_threshold(level as u8)?
             }
-            tray::EXIT => unsafe { PostQuitMessage(0) },
+            tray::EXIT => {
+                unsafe { PostQuitMessage(tray::EXIT as i32) };
+                return Ok(());
+            }
             _ => return Ok(()),
         }
         self.draw();
@@ -288,7 +302,11 @@ unsafe extern "system" fn procedure(window: HWND, msg: u32, w: WPARAM, l: LPARAM
             wake(window.0 as isize, REDRAW)
         }
         _ if TASKBAR.get() == Some(&msg) => wake(window.0 as isize, REDRAW),
-        WM_DESTROY | WM_CLOSE => unsafe { PostQuitMessage(0) },
+        WM_ENDSESSION if w.0 != 0 => {
+            log("STOP Windows is ending the session");
+            unsafe { PostQuitMessage(WM_ENDSESSION as i32) };
+        }
+        WM_DESTROY | WM_CLOSE => unsafe { PostQuitMessage(msg as i32) },
         _ => return unsafe { DefWindowProcW(window, msg, w, l) },
     }
     LRESULT(0)
@@ -333,14 +351,31 @@ fn message_loop() -> Result<()> {
             app.draw();
         });
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-            DispatchMessageW(&msg);
-        }
+        let result = loop {
+            match GetMessageW(&mut msg, None, 0, 0).0 {
+                -1 => break Err(windows::core::Error::from_thread()),
+                0 => {
+                    match msg.wParam.0 as u32 {
+                        WM_ENDSESSION => (),
+                        WM_CLOSE => log("STOP Window close requested (WM_CLOSE)"),
+                        code if code == tray::EXIT as u32 => log("STOP Exit selected in tray menu"),
+                        code => {
+                            break Err(windows::core::Error::new(
+                                E_UNEXPECTED,
+                                format!("Unexpected WM_QUIT (code {code})"),
+                            ));
+                        }
+                    }
+                    break Ok(());
+                }
+                _ => DispatchMessageW(&msg),
+            };
+        };
         APP.set(None);
         tray::remove(window);
         let _ = DestroyWindow(window);
+        result
     }
-    Ok(())
 }
 
 fn start() -> Result<()> {
@@ -350,6 +385,7 @@ fn start() -> Result<()> {
             let _ = CloseHandle(mutex);
             return Ok(());
         }
+        lifecycle::started();
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         let result = message_loop();
@@ -360,14 +396,14 @@ fn start() -> Result<()> {
 }
 
 pub fn run() {
-    if let Err(error) = start() {
-        unsafe {
-            MessageBoxW(
-                None,
-                &HSTRING::from(error.to_string()),
-                w!("HyperX Tray"),
-                MB_ICONERROR,
-            );
-        }
+    std::panic::set_hook(Box::new(|panic| log(&format!("Panic {panic}"))));
+    let result = if std::env::args_os().nth(1).is_some_and(|a| a == "--tray") {
+        start()
+    } else {
+        lifecycle::supervise().map_err(Into::into)
+    };
+    if let Err(error) = result {
+        log(&format!("STOP Application error ({error})"));
+        std::process::exit(1);
     }
 }

@@ -4,7 +4,7 @@ See the **HyperX Cloud III S Wireless** battery level and microphone mute state 
 
 Requires the 2.4 GHz USB receiver. Runs as a single executable with no service, audio capture, network access or scheduled battery polling.
 
-<img src="docs/screenshots/icon-states.png" width="737" alt="Enlarged tray icons for unmuted, muted, charging, low battery and disconnected states">
+<img src="docs/screenshots/icon-states.png" width="737" alt="Tray icons for unmuted, muted with a red crossed-out microphone, charging, low battery and disconnected states">
 
 ## Quick start
 
@@ -24,13 +24,25 @@ Requires the 2.4 GHz USB receiver. Runs as a single executable with no service, 
 | Indicator | Behavior |
 | --- | --- |
 | Battery | The vertical [Segoe Fluent battery](https://learn.microsoft.com/en-us/windows/apps/design/iconography/segoe-fluent-icons-font) shows charge in 10% steps and stays centered when you mute. Hover for the exact percentage. The battery turns red at **20% or below** while discharging. A bolt indicates charging. |
-| Red badge with a white × | The headset microphone is muted. The badge follows the headset even when Windows mute sync is off. It stays hidden if the mute state is unavailable. |
+| Red crossed-out microphone | The headset microphone is muted. The symbol follows the headset even when Windows mute sync is off. It stays hidden if the mute state is unavailable. |
 | Low battery | In **Settings → Notify at or below**, choose Off, 10%, 20%, 30%, 40% or 50%. The default is 20%. One Windows notification fires at or below that level while discharging. Charging or rising above the selected level rearms the alert. Windows notification settings and Do Not Disturb can suppress the banner. |
 | Time left | A separate row below the percentage estimates powered-on time while discharging. The estimate updates when the battery percentage changes. |
 | Microphone | The last status row shows headset and Windows mute states. **Windows mixed** means the linked inputs disagree. The [Windows mic indicator](https://support.microsoft.com/en-us/windows/privacy/windows-camera-microphone-and-privacy) can stay visible while muted if NGENUITY has the raw mic open. [Teams calls](https://support.microsoft.com/en-us/teams/meetings/mute-and-unmute-your-mic-in-microsoft-teams) can show a separate call mute control there. |
 | Disconnected | The app stays running and waits for the headset to reconnect. |
 
 **Refresh** reads the current status and finds the Windows inputs again. Turning off notifications leaves the red icon warning at 20%. **Exit** stops the current instance and leaves microphone states as they are.
+
+### Startup and recovery
+
+**Start with Windows** runs the app when you sign in. Task Manager shows two processes from the same executable. One manages the tray and headset. The other waits for that process to finish without polling. If the tray process fails, the monitor restarts it after two seconds. Repeated failures increase the delay up to one minute. Both processes stop when you choose **Exit**, close the app normally or sign out.
+
+If the icon disappears, open `%LOCALAPPDATA%\hyperx-tray\hyperx-tray.log` or run this in PowerShell
+
+```powershell
+Get-Content "$env:LOCALAPPDATA\hyperx-tray\hyperx-tray.log" -Tail 20
+```
+
+The log records local time, process IDs, startup, tray registration failures, shutdown requests, panics and unexpected exit codes. It keeps one previous file, `hyperx-tray.log.old`, rotating at 64 KiB. If both processes stop abruptly, the next launch flags the interruption. An exit code alone may not identify what stopped the process. Check **Event Viewer → Windows Logs → Application** around the same time for a crash report.
 
 ### How time left is estimated
 
@@ -84,4 +96,4 @@ Update the version in `Cargo.toml`, run `cargo check` to refresh `Cargo.lock`, t
 
 ## Removal
 
-Disable **Settings → Start with Windows**, choose **Exit**, then delete the executable. The sign-in entry is `HyperX Tray` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Optional preferences are under `HKCU\Software\HyperX Tray`. Removing that preferences key resets the toggles.
+Disable **Settings → Start with Windows**, choose **Exit**, then delete the executable. The sign-in entry is `HyperX Tray` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Removing `HKCU\Software\HyperX Tray` resets the preferences. You can also delete the logs in `%LOCALAPPDATA%\hyperx-tray`.
