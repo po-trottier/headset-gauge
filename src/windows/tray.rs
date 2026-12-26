@@ -41,7 +41,7 @@ pub fn render(window: HWND, state: Status, summary: &str) -> Result<()> {
     icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     icon.uCallbackMessage = TRAY;
     icon.hIcon = icons::create(state)?;
-    text(&mut icon.szTip, &format!("HyperX {summary}"));
+    text(&mut icon.szTip, summary);
     unsafe {
         let ok = Shell_NotifyIconW(NIM_MODIFY, &icon).as_bool()
             || Shell_NotifyIconW(NIM_ADD, &icon).as_bool();
@@ -75,7 +75,7 @@ fn submenu(parent: HMENU, label: PCWSTR) -> Result<HMENU> {
     }
 }
 
-pub fn menu(window: HWND, summary: &str) -> Result<usize> {
+pub fn menu(window: HWND, summary: &str, can_sync: bool) -> Result<usize> {
     unsafe {
         let menu = CreatePopupMenu()?;
         let result = (|| {
@@ -89,6 +89,9 @@ pub fn menu(window: HWND, summary: &str) -> Result<usize> {
                 (STARTUP, w!("Start with Windows"), prefs::startup()),
                 (SYNC, w!("Sync microphone mute"), prefs::sync_enabled()),
             ] {
+                if id == SYNC && !can_sync {
+                    continue;
+                }
                 AppendMenuW(settings, if on { MF_CHECKED } else { MF_STRING }, id, label)?;
             }
             let alerts = submenu(settings, w!("Notify at or below"))?;

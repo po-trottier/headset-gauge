@@ -32,8 +32,8 @@ jobs:
             throw "Add release notes in $notes"
           }
 
-      - name: Test battery and mute logic
-        run: cargo +stable test --locked 'state::'
+      - name: Test device profiles, battery and mute logic
+        run: cargo +stable test --locked -- 'devices::' 'state::'
 
       - name: Build Windows x64 executable
         run: cargo +stable build --release --locked --target x86_64-pc-windows-msvc

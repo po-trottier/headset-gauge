@@ -1,6 +1,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 #[cfg(windows)]
+mod devices;
+#[cfg(windows)]
 mod headset;
 mod state;
 #[cfg(windows)]

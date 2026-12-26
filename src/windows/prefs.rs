@@ -1,6 +1,7 @@
+use crate::devices::Profile;
 use windows::{
     Win32::System::Registry::*,
-    core::{PCWSTR, Result, w},
+    core::{HSTRING, PCWSTR, Result, w},
 };
 
 const PREFS: PCWSTR = w!("Software\\HyperX Tray");
@@ -8,7 +9,6 @@ const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const NAME: PCWSTR = w!("HyperX Tray");
 const SYNC: PCWSTR = w!("SyncMute");
 const THRESHOLD: PCWSTR = w!("NotifyAt");
-const RATE: PCWSTR = w!("SecondsPerPercent");
 
 pub fn light_taskbar() -> bool {
     read(
@@ -59,16 +59,19 @@ pub fn set_threshold(value: u8) -> Result<()> {
     write(THRESHOLD, u32::from(value))
 }
 
-pub fn rate() -> u32 {
-    use crate::state::{RATED_SECONDS_PER_PERCENT, VALID_SECONDS_PER_PERCENT};
-    match read(PREFS, RATE, 0) {
-        seconds if VALID_SECONDS_PER_PERCENT.contains(&seconds) => seconds,
-        _ => RATED_SECONDS_PER_PERCENT,
+pub fn rate(profile: &Profile) -> Option<u32> {
+    let key = HSTRING::from(profile.rate_key);
+    match read(PREFS, PCWSTR(key.as_ptr()), 0) {
+        seconds if crate::state::VALID_SECONDS_PER_PERCENT.contains(&seconds) => Some(seconds),
+        _ => profile
+            .rated_hours
+            .map(|hours| u32::from(hours) * 3600 / 100),
     }
 }
 
-pub fn save_rate(seconds: u32) -> Result<()> {
-    write(RATE, seconds)
+pub fn save_rate(profile: &Profile, seconds: u32) -> Result<()> {
+    let key = HSTRING::from(profile.rate_key);
+    write(PCWSTR(key.as_ptr()), seconds)
 }
 
 fn write(key: PCWSTR, value: u32) -> Result<()> {

@@ -5,6 +5,7 @@ mod prefs;
 mod tray;
 
 use crate::{
+    devices::Profile,
     headset::Receiver,
     state::{Discharge, Event, LowAlert, Status, sync_target},
 };
@@ -48,7 +49,7 @@ struct App {
     inputs: Option<audio::Inputs>,
     status: Status,
     discharge: Discharge,
-    seconds_per_percent: u32,
+    seconds_per_percent: Option<u32>,
     synced: Option<bool>,
     alert: LowAlert,
     retries: u8,
@@ -56,30 +57,48 @@ struct App {
 }
 
 impl App {
+    fn profile(&self) -> Option<&'static Profile> {
+        self.receiver.as_ref().map(|rx| rx.profile)
+    }
+
     fn refresh(&mut self) {
         let window = self.window.0 as isize;
         self.synced = None;
         if self.receiver.is_none() {
             self.receiver = Receiver::open(move || wake(window, USB));
+            if let Some(profile) = self.profile() {
+                self.seconds_per_percent = prefs::rate(profile);
+                self.discharge = Discharge::default();
+                self.alert = LowAlert::default();
+            }
         }
-        let snapshot = self.receiver.as_ref().and_then(Receiver::snapshot);
+        let snapshot = self
+            .receiver
+            .as_ref()
+            .and_then(|rx| rx.snapshot(self.status));
         let status = snapshot.unwrap_or_default();
         if self.status.battery != status.battery || self.status.charging != status.charging {
             self.discharge = Discharge::default();
         }
         self.status = status;
-        self.inputs = audio::Inputs::connect(window).ok();
+        let names = self.profile().map_or(&[][..], |p| p.windows_inputs);
+        self.inputs = if names.is_empty() {
+            None
+        } else {
+            audio::Inputs::connect(window, names).ok()
+        };
         self.sync();
         let missing = snapshot.is_none()
+            || self
+                .profile()
+                .is_some_and(|p| p.protocol.incomplete(self.status))
             || (self.status.connected
-                && (self.status.battery.is_none()
-                    || self.status.charging.is_none()
-                    || self.status.muted.is_none()
-                    || self
-                        .inputs
-                        .as_ref()
-                        .and_then(|i| i.states().ok())
-                        .is_none_or(|v| v.is_empty())));
+                && !names.is_empty()
+                && self
+                    .inputs
+                    .as_ref()
+                    .and_then(|i| i.states().ok())
+                    .is_none_or(|v| v.is_empty()));
         if missing && self.retries < 3 {
             self.retries += 1;
             schedule(self.window, RETRY, 2000 * u32::from(self.retries));
@@ -92,7 +111,7 @@ impl App {
 
     fn sync(&mut self) {
         let previous = self.synced.take();
-        if !prefs::sync_enabled() {
+        if !self.profile().is_some_and(Profile::can_sync) || !prefs::sync_enabled() {
             return;
         }
         let (Some(rx), Some(inputs), Some(hw)) = (&self.receiver, &self.inputs, self.status.muted)
@@ -125,6 +144,10 @@ impl App {
         while let Some(rx) = &self.receiver {
             match rx.events.try_recv() {
                 Ok(Event::Link(true)) => {
+                    if self.status.connected && rx.profile.protocol.snapshot.is_none() {
+                        continue;
+                    }
+                    self.status.connected = true;
                     self.discharge = Discharge::default();
                     self.retries = 0;
                     self.refresh();
@@ -133,30 +156,39 @@ impl App {
                     self.status = Status::default();
                     self.synced = None;
                 }
-                Ok(_) if !self.status.connected => self.refresh(),
+                Ok(_) if !self.status.connected && rx.profile.protocol.snapshot.is_some() => {
+                    self.refresh()
+                }
                 Ok(Event::Battery(level)) => {
                     if let Some(seconds) = self.discharge.sample(self.status, level, Instant::now())
                     {
-                        self.seconds_per_percent = (3 * self.seconds_per_percent + seconds) / 4;
-                        let _ = prefs::save_rate(self.seconds_per_percent);
+                        let rate = self
+                            .seconds_per_percent
+                            .map_or(seconds, |old| (3 * old + seconds) / 4);
+                        self.seconds_per_percent = Some(rate);
+                        let _ = prefs::save_rate(rx.profile, rate);
                     }
+                    self.status.connected = true;
                     self.status.battery = Some(level);
                 }
                 Ok(Event::Charging(value)) => {
                     if value {
                         self.discharge = Discharge::default();
                     }
+                    self.status.connected = true;
                     self.status.charging = Some(value);
                 }
                 Ok(Event::Muted(value)) => {
+                    self.status.connected = true;
                     if self.status.muted != Some(value) {
-                        self.status.muted = if value { Some(true) } else { rx.mute_state() };
+                        self.status.muted = rx.confirmed_mute(value);
                         self.sync();
                     }
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     self.receiver = None;
+                    self.inputs = None;
                     self.status = Status::default();
                     self.synced = None;
                     schedule(self.window, RESCAN, 800);
@@ -171,6 +203,9 @@ impl App {
             Some(false) => "Mic unmuted",
             None => "Mic unavailable",
         };
+        if self.profile().is_none_or(|p| p.windows_inputs.is_empty()) {
+            return device.into();
+        }
         let states = self.inputs.as_ref().and_then(|i| i.states().ok());
         let win = match states.as_deref() {
             None | Some([]) => "unavailable",
@@ -181,16 +216,33 @@ impl App {
         format!("{device} · Windows {win}")
     }
 
-    fn summary(&self) -> String {
-        format!(
-            "Cloud III S · {}\n{}",
-            self.status.battery_text(self.seconds_per_percent),
-            self.mic_text(),
-        )
+    fn name(&self, full: bool) -> String {
+        match self.profile() {
+            Some(p) if full => format!("{} {}", p.brand, p.model),
+            Some(p) => p.model.into(),
+            None => "Headset".into(),
+        }
+    }
+
+    fn summary(&self, full: bool) -> String {
+        let mut text = format!(
+            "{} · {}",
+            self.name(full),
+            self.status.battery_text(self.seconds_per_percent)
+        );
+        if self.status.muted.is_some()
+            || self
+                .profile()
+                .is_some_and(|p| p.protocol.muted.is_some() || !p.windows_inputs.is_empty())
+        {
+            text.push('\n');
+            text.push_str(&self.mic_text());
+        }
+        text
     }
 
     fn draw(&mut self) {
-        if let Err(error) = tray::render(self.window, self.status, &self.summary()) {
+        if let Err(error) = tray::render(self.window, self.status, &self.summary(true)) {
             if self.icon_visible != Some(false) {
                 log(&format!("Tray icon unavailable ({error}). Retrying"));
                 self.icon_visible = Some(false);
@@ -205,7 +257,7 @@ impl App {
         if self.alert.update(self.status, prefs::threshold()) {
             tray::notify(
                 self.window,
-                "HyperX Cloud III S · Low battery",
+                &format!("{} · Low battery", self.name(true)),
                 &format!(
                     "{}% remaining. Connect the charging cable.",
                     self.status.battery.unwrap()
@@ -260,8 +312,12 @@ unsafe extern "system" fn procedure(window: HWND, msg: u32, w: WPARAM, l: LPARAM
     match msg {
         TRAY if matches!(l.0 as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) => {
             let mut summary = String::new();
-            with_app(|app| summary = app.summary());
-            if let Ok(cmd) = tray::menu(window, &summary) {
+            let mut can_sync = false;
+            with_app(|app| {
+                summary = app.summary(false);
+                can_sync = app.profile().is_some_and(Profile::can_sync);
+            });
+            if let Ok(cmd) = tray::menu(window, &summary, can_sync) {
                 with_app(|app| {
                     if let Err(e) = app.command(cmd) {
                         tray::notify(window, "Unable to save setting", &e.to_string());
@@ -343,7 +399,6 @@ fn message_loop() -> Result<()> {
         )?;
         APP.set(Some(App {
             window,
-            seconds_per_percent: prefs::rate(),
             ..Default::default()
         }));
         with_app(|app| {

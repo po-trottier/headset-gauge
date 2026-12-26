@@ -90,9 +90,20 @@ For a manual smoke test, leave any calls first. Confirm the physical button chan
 
 Update the version in `Cargo.toml` and run `cargo check` to refresh `Cargo.lock`. Write a short summary of user-visible changes and upgrade instructions in `docs/releases/vX.Y.Z.md` using the new version number. See [v1.1.1](docs/releases/v1.1.1.md) for an example. Commit the changes, push `main` first, then push the matching `vX.Y.Z` tag. The [release workflow](.github/workflows/release.yml) checks the version and notes, runs the tests and publishes the notes and Windows x64 executable together on [GitHub Releases](https://github.com/po-trottier/hyperx-tray/releases).
 
+## Adding a headset
+
+Headset profiles are Rust modules compiled into the executable. The [Cloud III S](src/devices/cloud_iii_s.rs) is the only shipping profile. The [example profile](src/devices/example.rs) uses fictional IDs and runs only in tests.
+
+1. Copy the example to `src/devices/my_headset.rs`. Replace the sample IDs, HID usage page and usage with the receiver's actual values. List multiple product IDs together only if they share a protocol.
+2. Define how to read the reports. `Field::Byte(&[0x07], 2)` reads the third byte of reports starting with `0x07`. Offsets start at zero and include the report ID. Battery values are percentages. Link, charging and mute use 0 or 1. Use `Field::Custom` to decode a bit field or scale a value. Return `None` for unrelated or invalid reports.
+3. Give the model a unique `SecondsPerPercent.<model>` key for its learned battery life. Set `rated_hours` to `None` to wait for measured data. List only the exact Windows capture endpoint names belonging to the headset. Leave the list empty for battery-only devices.
+4. Add `mod my_headset;` and `my_headset::PROFILE` to [the registry](src/devices/mod.rs). Update the example tests with real report bytes, run `cargo test --locked` and rebuild. The first accessible match in registry order stays active until its receiver is removed.
+
+Start with `Protocol::INPUT_ONLY` for devices that send reports on their own. An optional `snapshot` function can query the initial status. Only provide `MuteControl` when the device supports reading and writing mute and you can verify the result. A profile can reuse a compatible protocol and replace individual fields with Rust's struct update syntax. See the [variant test](src/devices/example.rs) for an example.
+
 ### Platform boundary
 
-`src/state.rs` parses device events and implements alert and mute rules. `src/headset.rs` handles HID transport with no Windows API calls. `src/windows/` owns the event loop, tray, Core Audio, settings and startup. A Linux port can reuse the first two modules with a Linux backend for `hidapi` and replace the Windows module.
+`src/devices/` describes models and decodes device reports. `src/headset.rs` handles HID discovery and transport. `src/state.rs` implements estimates, alerts and mute rules. These modules call no Windows APIs directly. `src/windows/` owns the event loop, tray, Core Audio, settings and startup. A Linux port would supply a Linux backend for `hidapi` and replace the Windows module.
 
 ## Removal
 

@@ -8,20 +8,6 @@ pub enum Event {
     Muted(bool),
 }
 
-pub fn event(report: &[u8]) -> Option<Event> {
-    use Event::*;
-    let &[0x0d, 2, 3, 0, kind, value, ..] = report else {
-        return None;
-    };
-    Some(match kind {
-        1 if value <= 100 => Battery(value),
-        3 if value <= 1 => Muted(value == 1),
-        10 if value <= 2 => Charging(value != 0),
-        12 if value <= 1 => Link(value == 1),
-        _ => return None,
-    })
-}
-
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Status {
     pub connected: bool,
@@ -35,7 +21,7 @@ impl Status {
         self.battery.is_some_and(|v| v <= 20) && self.charging == Some(false)
     }
 
-    pub fn battery_text(&self, seconds_per_percent: u32) -> String {
+    pub fn battery_text(&self, seconds_per_percent: Option<u32>) -> String {
         if !self.connected {
             return "Disconnected".into();
         }
@@ -52,6 +38,7 @@ impl Status {
             text.push_str(" · Low battery");
         }
         if self.charging == Some(false)
+            && let Some(seconds_per_percent) = seconds_per_percent
             && let Some(level @ 1..=100) = self.battery
         {
             let seconds = u32::from(level) * seconds_per_percent;
@@ -65,8 +52,6 @@ impl Status {
     }
 }
 
-// HyperX rates the 2.4 GHz receiver at up to 120 hours per charge.
-pub const RATED_SECONDS_PER_PERCENT: u32 = 120 * 3600 / 100;
 pub const VALID_SECONDS_PER_PERCENT: std::ops::RangeInclusive<u32> = 300..=10_800;
 
 #[derive(Default)]
@@ -133,18 +118,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_only_known_device_notifications() {
-        assert_eq!(event(&[13, 2, 3, 0, 1, 20]), Some(Event::Battery(20)));
-        assert_eq!(event(&[13, 2, 3, 0, 3, 1]), Some(Event::Muted(true)));
-        assert_eq!(event(&[13, 2, 3, 0, 10, 2]), Some(Event::Charging(true)));
-        assert_eq!(event(&[13, 2, 3, 0, 12, 0]), Some(Event::Link(false)));
-        assert_eq!(event(&[13, 2, 3, 0, 3, 255]), None);
-        assert_eq!(event(&[13, 2, 3, 0, 1, 101]), None);
-        assert_eq!(event(&[12, 2, 3, 1, 0, 6, 20]), None);
-        assert_eq!(event(&[13, 2, 3, 0, 1]), None);
-    }
-
-    #[test]
     fn estimates_only_connected_battery_time() {
         let mut s = Status {
             connected: true,
@@ -153,22 +126,26 @@ mod tests {
             muted: None,
         };
         assert_eq!(
-            s.battery_text(RATED_SECONDS_PER_PERCENT),
+            s.battery_text(Some(120 * 3600 / 100)),
             "98%\nAbout 118 hours left"
         );
+        assert_eq!(s.battery_text(None), "98%");
         s.battery = Some(20);
         assert_eq!(
-            s.battery_text(3600),
+            s.battery_text(Some(3600)),
             "20% · Low battery\nAbout 20 hours left"
         );
         s.battery = Some(1);
-        assert!(s.battery_text(1800).ends_with("\nLess than 1 hour left"));
-        assert!(s.battery_text(3600).ends_with("\nAbout 1 hour left"));
+        assert!(
+            s.battery_text(Some(1800))
+                .ends_with("\nLess than 1 hour left")
+        );
+        assert!(s.battery_text(Some(3600)).ends_with("\nAbout 1 hour left"));
         s.charging = Some(true);
-        assert_eq!(s.battery_text(3600), "1% · Charging");
+        assert_eq!(s.battery_text(Some(3600)), "1% · Charging");
         s.charging = None;
-        assert_eq!(s.battery_text(3600), "1%");
-        assert_eq!(Status::default().battery_text(3600), "Disconnected");
+        assert_eq!(s.battery_text(Some(3600)), "1%");
+        assert_eq!(Status::default().battery_text(Some(3600)), "Disconnected");
     }
 
     #[test]

@@ -31,7 +31,7 @@ pub struct Inputs {
 }
 
 impl Inputs {
-    pub fn connect(window: isize) -> Result<Self> {
+    pub fn connect(window: isize, names: &[&str]) -> Result<Self> {
         let mut inputs = Self {
             volumes: Vec::new(),
             callback: Callback { window }.into(),
@@ -47,9 +47,7 @@ impl Inputs {
                     &props.GetValue(&PKEY_Device_FriendlyName)?,
                 )?);
                 // Never follow the Windows default onto an unrelated microphone.
-                if name == "Microphone (HyperX Cloud III S Wireless)"
-                    || name == "NGENUITY - Microphone (HyperX Virtual Audio Device)"
-                {
+                if names.contains(&name.as_str()) {
                     let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None)?;
                     volume.RegisterControlChangeNotify(&inputs.callback)?;
                     inputs.volumes.push(volume);
@@ -96,7 +94,8 @@ mod tests {
     #[ignore = "requires the Windows headset input"]
     fn read_live_microphones() {
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap() };
-        let inputs = Inputs::connect(0).unwrap();
+        let rx = crate::headset::Receiver::open(|| {}).expect("receiver");
+        let inputs = Inputs::connect(0, rx.profile.windows_inputs).unwrap();
         let states = inputs.states().unwrap();
         println!("Windows mute states {states:?}");
         assert!(!states.is_empty());
