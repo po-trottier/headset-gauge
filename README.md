@@ -4,7 +4,7 @@ Monitor wireless headset batteries from the Windows 11 system tray. Hover over t
 
 **[Check your receiver and available features](docs/compatibility.md)** · 20 models across 8 brands. The Cloud III S has been tested on hardware. Other models are experimental and have simulated protocol tests.
 
-[Version 2.0.0](docs/releases/v2.0.0.md) adds multi-headset support. **[Releases through v1.1.1](https://github.com/po-trottier/headset-gauge/releases) support the Cloud III S only.** [Build this branch](#build-from-source) to try the other profiles.
+[Download for Windows 11 x64](https://github.com/po-trottier/headset-gauge/releases/latest/download/headset-gauge.exe) · [What’s new in 2.0.0](docs/releases/v2.0.0.md) · [Build from source](#build-from-source)
 
 One native Rust executable. No service, audio recording or network access. Requires a supported USB receiver or base station.
 
@@ -14,7 +14,7 @@ One native Rust executable. No service, audio recording or network access. Requi
 
 <img align="right" src="docs/screenshots/battery-status.png" width="300" alt="Tray menu showing 98% charge, About 118 hours left and both microphones muted">
 
-1. [Build this branch](#build-from-source) or [download the stable Cloud III S version for Windows 11 x64](https://github.com/po-trottier/headset-gauge/releases/latest/download/headset-gauge.exe). Keep `headset-gauge.exe` in a stable folder such as `%LOCALAPPDATA%\Programs\headset-gauge`.
+1. [Download headset-gauge.exe](https://github.com/po-trottier/headset-gauge/releases/latest/download/headset-gauge.exe) and save it in a stable folder such as `%LOCALAPPDATA%\Programs\headset-gauge`.
 2. Connect the USB receiver, select adapter mode on the headset and run the executable. It runs in the tray with no main window. Running it again leaves the original instance active.
 3. Drag the battery icon from **^** to the taskbar if Windows hides it. You can also use **Settings → Personalization → Taskbar → Other system tray icons**.
 4. Right-click the battery icon and enable **Settings → Start with Windows** to launch it at each sign-in. The registration points to the current executable. Toggle it off before moving the file, then enable it from the new location.
@@ -25,11 +25,11 @@ One native Rust executable. No service, audio recording or network access. Requi
 
 ## Using the tray
 
-When several receivers are present, **Headsets** selects the primary icon. The app initially prefers a connected headset. Enable **Settings → One icon per headset** to see all of them. Individual headsets keep separate estimates and low-battery alerts even with one icon. The notification threshold and mute sync setting apply across devices.
+**Settings → One icon per headset** is always visible. It becomes available when the app detects two or more supported receivers. Leave it off to use a single icon and choose the primary headset from **Headsets**. The app initially prefers a connected headset. Individual headsets keep separate estimates and low-battery alerts even with one icon. The notification threshold and mute sync setting apply across devices.
 
 The screenshots show the Cloud III S. Battery-only profiles omit the microphone row and mute setting.
 
-![Tray menu showing About 118 hours left, mute status and the notification thresholds](docs/screenshots/notification-settings.png)
+![Tray menu showing the disabled One icon per headset option with one receiver and the notification thresholds](docs/screenshots/notification-settings.png)
 
 | Indicator | Behavior |
 | --- | --- |

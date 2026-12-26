@@ -1,12 +1,12 @@
 # Headset Gauge compatibility
 
-This table describes the **multi-headset branch**. Published versions through v1.1.1 support only the Cloud III S Wireless.
+This table covers **Headset Gauge 2.0.0**. Versions through v1.1.1 support only the Cloud III S Wireless.
 
 **20 models across 8 brands** map to 23 profiles and 34 USB IDs. Variants such as the Nova 7, 7P and 7X have separate entries. The three extra profiles handle firmware differences. The list combines recommendations from [Tom’s Hardware](https://www.tomshardware.com/best-picks/best-wireless-headsets) and [RTINGS](https://www.rtings.com/headphones/reviews/best/wireless-gaming-headsets) with related models that have documented receiver protocols. It is not a sales ranking.
 
 ## What has been tested
 
-- **Physical test** on Windows 11 with a HyperX Cloud III S Wireless and USB receiver `03F0:02CC`. The branch read charge, charging state, hardware mute and two Windows input states, calculated runtime and registered a temporary tray icon. The automated check does not change mute or exercise the physical button.
+- **Physical test** on Windows 11 with a HyperX Cloud III S Wireless and USB receiver `03F0:02CC`. The app read charge, charging state, hardware mute and two Windows input states, calculated runtime and registered a temporary tray icon. The automated check does not change mute or exercise the physical button.
 - **Experimental** for every other receiver, including `03F0:06BE`. [Simulated HID exchanges](../src/protocols/fixtures.rs) exercise outgoing commands and decoding for all 23 profiles. Additional tests cover invalid reports, device selection, removal, independent estimates, alerts and microphone ownership. Synthetic data cannot confirm that Windows exposes the expected collection, a particular firmware replies, or another app shares access.
 - **Windows only**. Connect the specified USB receiver or base in PC mode. Bluetooth-only connections, direct charging cables, other product IDs and arbitrary console variants are outside this table.
 

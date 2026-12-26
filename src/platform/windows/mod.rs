@@ -375,7 +375,7 @@ impl App {
                 prefs::toggle_sync()?;
                 self.refresh(false)
             }
-            tray::SEPARATE => prefs::toggle_icons()?,
+            tray::SEPARATE if self.sessions.len() > 1 => prefs::toggle_icons()?,
             id if self.sessions.iter().any(|s| s.id as usize == id) => {
                 self.selection = Some(id as u32)
             }

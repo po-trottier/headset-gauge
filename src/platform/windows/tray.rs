@@ -13,7 +13,6 @@ pub const STARTUP: usize = 2;
 pub const SYNC: usize = 3;
 pub const OFF: usize = 4;
 pub const EXIT: usize = 5;
-
 pub const SEPARATE: usize = 6;
 
 #[derive(Default)]
@@ -85,6 +84,45 @@ fn submenu(parent: HMENU, label: PCWSTR) -> Result<HMENU> {
     }
 }
 
+fn add_settings(settings: HMENU, view: &Menu) -> Result<()> {
+    unsafe {
+        for (id, label, on) in [
+            (STARTUP, w!("Start with Windows"), prefs::startup()),
+            (
+                SEPARATE,
+                w!("One icon per headset"),
+                prefs::separate_icons(),
+            ),
+            (SYNC, w!("Sync microphone mute"), prefs::sync_enabled()),
+        ] {
+            if id == SYNC && !view.can_sync {
+                continue;
+            }
+            let mut flags = if on { MF_CHECKED } else { MF_STRING };
+            if id == SEPARATE && view.devices.len() < 2 {
+                flags |= MF_GRAYED;
+            }
+            AppendMenuW(settings, flags, id, label)?;
+        }
+        let alerts = submenu(settings, w!("Notify at or below"))?;
+        let threshold = prefs::threshold() as usize;
+        for value in [0].into_iter().chain(crate::core::ALERT_LEVELS) {
+            let label = if value == 0 {
+                HSTRING::from("Off")
+            } else {
+                HSTRING::from(format!("{value}%"))
+            };
+            let flags = if value == threshold {
+                MF_CHECKED
+            } else {
+                MF_STRING
+            };
+            AppendMenuW(alerts, flags, if value == 0 { OFF } else { value }, &label)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn menu(window: HWND, view: &Menu) -> Result<usize> {
     unsafe {
         let menu = CreatePopupMenu()?;
@@ -106,35 +144,7 @@ pub fn menu(window: HWND, view: &Menu) -> Result<usize> {
             }
             AppendMenuW(menu, MF_STRING, REFRESH, w!("Refresh"))?;
             let settings = submenu(menu, w!("Settings"))?;
-            for (id, label, on) in [
-                (STARTUP, w!("Start with Windows"), prefs::startup()),
-                (
-                    SEPARATE,
-                    w!("One icon per headset"),
-                    prefs::separate_icons(),
-                ),
-                (SYNC, w!("Sync microphone mute"), prefs::sync_enabled()),
-            ] {
-                if (id == SYNC && !view.can_sync) || (id == SEPARATE && view.devices.len() < 2) {
-                    continue;
-                }
-                AppendMenuW(settings, if on { MF_CHECKED } else { MF_STRING }, id, label)?;
-            }
-            let alerts = submenu(settings, w!("Notify at or below"))?;
-            let threshold = prefs::threshold() as usize;
-            for value in [0].into_iter().chain(crate::core::ALERT_LEVELS) {
-                let label = if value == 0 {
-                    HSTRING::from("Off")
-                } else {
-                    HSTRING::from(format!("{value}%"))
-                };
-                let flags = if value == threshold {
-                    MF_CHECKED
-                } else {
-                    MF_STRING
-                };
-                AppendMenuW(alerts, flags, if value == 0 { OFF } else { value }, &label)?;
-            }
+            add_settings(settings, view)?;
             AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
             AppendMenuW(menu, MF_STRING, EXIT, w!("Exit"))?;
             let mut cursor = POINT::default();
@@ -155,4 +165,23 @@ pub fn menu(window: HWND, view: &Menu) -> Result<usize> {
         let _ = DestroyMenu(menu);
         result
     }
+}
+
+#[cfg(test)]
+#[test]
+fn separate_icons_stays_visible_and_requires_two_receivers() -> Result<()> {
+    let mut view = Menu::default();
+    for count in 0..=2 {
+        let state = unsafe {
+            let menu = CreatePopupMenu()?;
+            add_settings(menu, &view)?;
+            let state = GetMenuState(menu, SEPARATE as u32, MF_BYCOMMAND);
+            DestroyMenu(menu)?;
+            state
+        };
+        assert_ne!(state, u32::MAX, "Missing setting for {count} receivers");
+        assert_eq!(state & MF_GRAYED.0 != 0, count < 2);
+        view.devices.push((count, String::new()));
+    }
+    Ok(())
 }
