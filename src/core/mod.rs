@@ -1,4 +1,8 @@
-use std::time::Instant;
+pub mod battery;
+pub mod manager;
+pub mod mute;
+pub use battery::{ALERT_LEVELS, LowAlert};
+pub use mute::sync_target;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -52,70 +56,11 @@ impl Status {
     }
 }
 
-pub const VALID_SECONDS_PER_PERCENT: std::ops::RangeInclusive<u32> = 300..=10_800;
-
-#[derive(Default)]
-pub struct Discharge {
-    last_drop: Option<Instant>,
-}
-
-impl Discharge {
-    pub fn sample(&mut self, previous: Status, level: u8, now: Instant) -> Option<u32> {
-        if !previous.connected || previous.charging != Some(false) {
-            self.last_drop = None;
-            return None;
-        }
-        if previous.battery == Some(level) {
-            return None;
-        }
-        // Only time whole percentage points between consecutive downward events.
-        if previous.battery.and_then(|b| b.checked_sub(1)) != Some(level) {
-            self.last_drop = None;
-            return None;
-        }
-        let start = self.last_drop.replace(now)?;
-        let seconds = u32::try_from(now.duration_since(start).as_secs()).ok()?;
-        // Ignore brief gauge corrections and long gaps from missed reports.
-        VALID_SECONDS_PER_PERCENT
-            .contains(&seconds)
-            .then_some(seconds)
-    }
-}
-
-pub const ALERT_LEVELS: [usize; 5] = [10, 20, 30, 40, 50];
-
-#[derive(Default)]
-pub struct LowAlert(bool);
-
-impl LowAlert {
-    pub fn update(&mut self, status: Status, threshold: u8) -> bool {
-        if threshold == 0
-            || status.charging == Some(true)
-            || status.battery.is_some_and(|v| v > threshold)
-        {
-            self.0 = false;
-            return false;
-        }
-        if status.battery.is_some() && status.charging == Some(false) && !self.0 {
-            self.0 = true;
-            return true;
-        }
-        false
-    }
-}
-
-// Only a new mute transition can authorize unmuting. At startup or after a
-// reconnect, any existing mute wins.
-pub fn sync_target(hardware: bool, inputs: &[bool], previous: Option<bool>) -> bool {
-    match previous {
-        Some(true) => hardware && inputs.iter().all(|&m| m),
-        _ => hardware || inputs.iter().any(|&m| m),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use battery::Discharge;
+    use std::time::Instant;
 
     #[test]
     fn estimates_only_connected_battery_time() {
@@ -163,6 +108,7 @@ mod tests {
             let result = d.sample(
                 s,
                 level,
+                1,
                 start + std::time::Duration::from_secs(minutes * 60),
             );
             s.battery = Some(level);

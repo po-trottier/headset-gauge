@@ -1,5 +1,5 @@
 use super::{TRAY, icons, prefs};
-use crate::state::Status;
+use crate::core::Status;
 use windows::{
     Win32::{
         Foundation::*,
@@ -14,11 +14,21 @@ pub const SYNC: usize = 3;
 pub const OFF: usize = 4;
 pub const EXIT: usize = 5;
 
-fn data(window: HWND) -> NOTIFYICONDATAW {
+pub const SEPARATE: usize = 6;
+
+#[derive(Default)]
+pub struct Menu {
+    pub summary: String,
+    pub can_sync: bool,
+    pub devices: Vec<(u32, String)>,
+    pub selected: u32,
+}
+
+fn data(window: HWND, id: u32) -> NOTIFYICONDATAW {
     NOTIFYICONDATAW {
         cbSize: size_of::<NOTIFYICONDATAW>() as u32,
         hWnd: window,
-        uID: 1,
+        uID: id,
         ..Default::default()
     }
 }
@@ -30,14 +40,14 @@ fn text(dest: &mut [u16], value: &str) {
     *dest.last_mut().unwrap() = 0;
 }
 
-pub fn remove(window: HWND) {
+pub fn remove(window: HWND, id: u32) {
     unsafe {
-        let _ = Shell_NotifyIconW(NIM_DELETE, &data(window));
+        let _ = Shell_NotifyIconW(NIM_DELETE, &data(window, id));
     }
 }
 
-pub fn render(window: HWND, state: Status, summary: &str) -> Result<()> {
-    let mut icon = data(window);
+pub fn render(window: HWND, id: u32, state: Status, summary: &str) -> Result<()> {
+    let mut icon = data(window, id);
     icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     icon.uCallbackMessage = TRAY;
     icon.hIcon = icons::create(state)?;
@@ -54,7 +64,7 @@ pub fn render(window: HWND, state: Status, summary: &str) -> Result<()> {
 }
 
 pub fn notify(window: HWND, title: &str, message: &str) {
-    let mut info = data(window);
+    let mut info = data(window, 1);
     info.uFlags = NIF_INFO;
     info.dwInfoFlags = NIIF_WARNING | NIIF_RESPECT_QUIET_TIME;
     text(&mut info.szInfoTitle, title);
@@ -75,28 +85,44 @@ fn submenu(parent: HMENU, label: PCWSTR) -> Result<HMENU> {
     }
 }
 
-pub fn menu(window: HWND, summary: &str, can_sync: bool) -> Result<usize> {
+pub fn menu(window: HWND, view: &Menu) -> Result<usize> {
     unsafe {
         let menu = CreatePopupMenu()?;
         let result = (|| {
-            for line in summary.lines() {
+            for line in view.summary.lines() {
                 AppendMenuW(menu, MF_GRAYED, 0, &HSTRING::from(line))?;
             }
             AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
+            if view.devices.len() > 1 {
+                let devices = submenu(menu, w!("Headsets"))?;
+                for (id, label) in &view.devices {
+                    let flags = if *id == view.selected {
+                        MF_CHECKED
+                    } else {
+                        MF_STRING
+                    };
+                    AppendMenuW(devices, flags, *id as usize, &HSTRING::from(label.as_str()))?;
+                }
+            }
             AppendMenuW(menu, MF_STRING, REFRESH, w!("Refresh"))?;
             let settings = submenu(menu, w!("Settings"))?;
             for (id, label, on) in [
                 (STARTUP, w!("Start with Windows"), prefs::startup()),
+                (
+                    SEPARATE,
+                    w!("One icon per headset"),
+                    prefs::separate_icons(),
+                ),
                 (SYNC, w!("Sync microphone mute"), prefs::sync_enabled()),
             ] {
-                if id == SYNC && !can_sync {
+                if (id == SYNC && !view.can_sync) || (id == SEPARATE && view.devices.len() < 2) {
                     continue;
                 }
                 AppendMenuW(settings, if on { MF_CHECKED } else { MF_STRING }, id, label)?;
             }
             let alerts = submenu(settings, w!("Notify at or below"))?;
             let threshold = prefs::threshold() as usize;
-            for value in [0].into_iter().chain(crate::state::ALERT_LEVELS) {
+            for value in [0].into_iter().chain(crate::core::ALERT_LEVELS) {
                 let label = if value == 0 {
                     HSTRING::from("Off")
                 } else {

@@ -33,7 +33,7 @@ jobs:
           }
 
       - name: Test device profiles, battery and mute logic
-        run: cargo +stable test --locked -- 'devices::' 'state::'
+        run: cargo +stable test --locked -- --skip 'windows::icons::'
 
       - name: Build Windows x64 executable
         run: cargo +stable build --release --locked --target x86_64-pc-windows-msvc
@@ -43,6 +43,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           gh release create "$env:GITHUB_REF_NAME"
-          target/x86_64-pc-windows-msvc/release/hyperx-tray.exe
-          --verify-tag --title "HyperX Tray $env:GITHUB_REF_NAME"
+          target/x86_64-pc-windows-msvc/release/headset-gauge.exe
+          --verify-tag --title "Headset Gauge $env:GITHUB_REF_NAME"
           --notes-file "docs/releases/$env:GITHUB_REF_NAME.md"

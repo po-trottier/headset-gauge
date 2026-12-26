@@ -14,8 +14,8 @@ use windows::Win32::{
 fn log_path() -> Option<PathBuf> {
     Some(
         PathBuf::from(env::var_os("LOCALAPPDATA")?)
-            .join("hyperx-tray")
-            .join("hyperx-tray.log"),
+            .join(env!("CARGO_PKG_NAME"))
+            .join(concat!(env!("CARGO_PKG_NAME"), ".log")),
     )
 }
 
@@ -51,7 +51,10 @@ pub fn started() {
     {
         log("Previous session interrupted without a recorded stop reason");
     }
-    log(concat!("Starting HyperX Tray ", env!("CARGO_PKG_VERSION")));
+    log(concat!(
+        "Starting Headset Gauge ",
+        env!("CARGO_PKG_VERSION")
+    ));
 }
 
 fn retry_delay(previous: u64, uptime: Duration) -> u64 {

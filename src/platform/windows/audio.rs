@@ -40,6 +40,7 @@ impl Inputs {
             let audio: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let devices = audio.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+            let mut seen = Vec::new();
             for i in 0..devices.GetCount()? {
                 let device = devices.Item(i)?;
                 let props = device.OpenPropertyStore(STGM_READ)?;
@@ -48,6 +49,13 @@ impl Inputs {
                 )?);
                 // Never follow the Windows default onto an unrelated microphone.
                 if names.contains(&name.as_str()) {
+                    if seen.contains(&name) {
+                        return Err(windows::core::Error::new(
+                            windows::Win32::Foundation::E_UNEXPECTED,
+                            "Ambiguous microphone name",
+                        ));
+                    }
+                    seen.push(name);
                     let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None)?;
                     volume.RegisterControlChangeNotify(&inputs.callback)?;
                     inputs.volumes.push(volume);
@@ -83,23 +91,5 @@ impl Drop for Inputs {
                 let _ = volume.UnregisterControlChangeNotify(&self.callback);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[ignore = "requires the Windows headset input"]
-    fn read_live_microphones() {
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap() };
-        let rx = crate::headset::Receiver::open(|| {}).expect("receiver");
-        let inputs = Inputs::connect(0, rx.profile.windows_inputs).unwrap();
-        let states = inputs.states().unwrap();
-        println!("Windows mute states {states:?}");
-        assert!(!states.is_empty());
-        drop(inputs);
-        unsafe { CoUninitialize() };
     }
 }

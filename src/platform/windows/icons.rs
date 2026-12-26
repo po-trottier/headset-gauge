@@ -1,5 +1,5 @@
 use super::prefs;
-use crate::state::Status;
+use crate::core::Status;
 use windows::{
     Win32::{
         Graphics::Gdi::*,

@@ -1,12 +1,13 @@
-use crate::devices::Profile;
 use windows::{
     Win32::System::Registry::*,
     core::{HSTRING, PCWSTR, Result, w},
 };
 
-const PREFS: PCWSTR = w!("Software\\HyperX Tray");
+const PREFS: PCWSTR = w!("Software\\Headset Gauge");
+const LEGACY: PCWSTR = w!("Software\\HyperX Tray");
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-const NAME: PCWSTR = w!("HyperX Tray");
+const NAME: PCWSTR = w!("Headset Gauge");
+const LEGACY_NAME: PCWSTR = w!("HyperX Tray");
 const SYNC: PCWSTR = w!("SyncMute");
 const THRESHOLD: PCWSTR = w!("NotifyAt");
 
@@ -14,15 +15,15 @@ pub fn light_taskbar() -> bool {
     read(
         w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
         w!("SystemUsesLightTheme"),
-        0,
-    ) != 0
+    )
+    .is_some_and(|v| v != 0)
 }
 
-fn read(path: PCWSTR, key: PCWSTR, default: u32) -> u32 {
-    let mut value = default;
+fn read(path: PCWSTR, key: PCWSTR) -> Option<u32> {
+    let mut value = 0u32;
     let mut size = size_of_val(&value) as u32;
     unsafe {
-        if RegGetValueW(
+        RegGetValueW(
             HKEY_CURRENT_USER,
             path,
             key,
@@ -31,16 +32,20 @@ fn read(path: PCWSTR, key: PCWSTR, default: u32) -> u32 {
             Some((&raw mut value).cast()),
             Some(&mut size),
         )
-        .is_err()
-        {
-            return default;
-        }
+        .ok()
+        .ok()
+        .map(|_| value)
     }
-    value
+}
+
+fn pref(key: PCWSTR, default: u32) -> u32 {
+    read(PREFS, key)
+        .or_else(|| read(LEGACY, key))
+        .unwrap_or(default)
 }
 
 pub fn sync_enabled() -> bool {
-    read(PREFS, SYNC, 1) != 0
+    pref(SYNC, 1) != 0
 }
 
 pub fn toggle_sync() -> Result<()> {
@@ -48,9 +53,9 @@ pub fn toggle_sync() -> Result<()> {
 }
 
 pub fn threshold() -> u8 {
-    match read(PREFS, THRESHOLD, 20) {
+    match pref(THRESHOLD, 20) {
         0 => 0,
-        n if crate::state::ALERT_LEVELS.contains(&(n as usize)) => n as u8,
+        n if crate::core::ALERT_LEVELS.contains(&(n as usize)) => n as u8,
         _ => 20,
     }
 }
@@ -59,19 +64,22 @@ pub fn set_threshold(value: u8) -> Result<()> {
     write(THRESHOLD, u32::from(value))
 }
 
-pub fn rate(profile: &Profile) -> Option<u32> {
-    let key = HSTRING::from(profile.rate_key);
-    match read(PREFS, PCWSTR(key.as_ptr()), 0) {
-        seconds if crate::state::VALID_SECONDS_PER_PERCENT.contains(&seconds) => Some(seconds),
-        _ => profile
-            .rated_hours
-            .map(|hours| u32::from(hours) * 3600 / 100),
-    }
+pub fn rate(id: &str, legacy: Option<&str>) -> Option<u32> {
+    let name = HSTRING::from(id);
+    read(PREFS, PCWSTR(name.as_ptr()))
+        .or_else(|| read(LEGACY, PCWSTR(HSTRING::from(legacy?).as_ptr())))
 }
 
-pub fn save_rate(profile: &Profile, seconds: u32) -> Result<()> {
-    let key = HSTRING::from(profile.rate_key);
+pub fn save_rate(id: &str, seconds: u32) -> Result<()> {
+    let key = HSTRING::from(id);
     write(PCWSTR(key.as_ptr()), seconds)
+}
+
+pub fn separate_icons() -> bool {
+    pref(w!("SeparateIcons"), 0) != 0
+}
+pub fn toggle_icons() -> Result<()> {
+    write(w!("SeparateIcons"), u32::from(!separate_icons()))
 }
 
 fn write(key: PCWSTR, value: u32) -> Result<()> {
@@ -89,11 +97,15 @@ fn write(key: PCWSTR, value: u32) -> Result<()> {
 }
 
 pub fn startup() -> bool {
+    registered(NAME) || registered(LEGACY_NAME)
+}
+
+fn registered(name: PCWSTR) -> bool {
     unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
             RUN,
-            NAME,
+            name,
             RRF_RT_REG_SZ,
             None,
             None,
@@ -106,7 +118,12 @@ pub fn startup() -> bool {
 pub fn toggle_startup() -> Result<()> {
     unsafe {
         if startup() {
-            return RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME).ok();
+            for name in [NAME, LEGACY_NAME] {
+                if registered(name) {
+                    RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, name).ok()?;
+                }
+            }
+            return Ok(());
         }
         use std::os::windows::ffi::OsStrExt;
         let path = std::env::current_exe()?;

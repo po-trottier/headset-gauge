@@ -1,16 +1,15 @@
 // Fictional input-only headset. Compiled for tests, never registered for discovery.
-use super::{Field, Profile, Protocol};
+use super::{Collection, Field, Profile, Protocol, Usb};
+use crate::core::battery::BatteryProfile;
 
 pub const PROFILE: Profile = Profile {
     brand: "Example",
     model: "Stereo",
-    vendor_id: 0xffff,
-    product_ids: &[0x0001, 0x0002],
-    usage_page: 0xff00,
-    usage: 1,
+    id: "example.stereo",
+    legacy_rate: None,
+    usb: Usb::new(0xffff, &[1, 2], Collection::Usage(0xff00, 1)),
     windows_inputs: &[],
-    rated_hours: None,
-    rate_key: "SecondsPerPercent.ExampleStereo",
+    battery: BatteryProfile::DEFAULT,
     protocol: Protocol {
         report_len: 4,
         link: Some(Field::Byte(&[0x07], 1)),
@@ -23,16 +22,16 @@ pub const PROFILE: Profile = Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{Event, Status};
+    use crate::core::{Event, Status};
 
     #[test]
     fn matches_only_the_declared_hid_collection() {
-        assert!(PROFILE.matches(0xffff, 1, 0xff00, 1));
-        assert!(PROFILE.matches(0xffff, 2, 0xff00, 1));
-        assert!(!PROFILE.matches(0xffff, 3, 0xff00, 1));
-        assert!(!PROFILE.matches(0xfffe, 1, 0xff00, 1));
-        assert!(!PROFILE.matches(0xffff, 1, 0xff01, 1));
-        assert!(!PROFILE.matches(0xffff, 1, 0xff00, 2));
+        assert!(PROFILE.usb.matches(0xffff, 1, 0xff00, 1, 0, || None));
+        assert!(PROFILE.usb.matches(0xffff, 2, 0xff00, 1, 0, || None));
+        assert!(!PROFILE.usb.matches(0xffff, 3, 0xff00, 1, 0, || None));
+        assert!(!PROFILE.usb.matches(0xfffe, 1, 0xff00, 1, 0, || None));
+        assert!(!PROFILE.usb.matches(0xffff, 1, 0xff01, 1, 0, || None));
+        assert!(!PROFILE.usb.matches(0xffff, 1, 0xff00, 2, 0, || None));
     }
 
     #[test]
