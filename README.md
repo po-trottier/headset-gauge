@@ -1,0 +1,83 @@
+# HyperX Tray
+
+See the **HyperX Cloud III S Wireless** battery level and microphone mute state in one Windows 11 tray icon. Hover or right-click for the percentage, estimated time left and Windows mute state.
+
+Requires the 2.4 GHz USB receiver. Runs as a single executable with no service, audio capture, network access or scheduled battery polling.
+
+<img src="docs/screenshots/icon-states.png" width="737" alt="Enlarged tray icons for unmuted, muted, charging, low battery and disconnected states">
+
+## Quick start
+
+<img align="right" src="docs/screenshots/status.png" width="300" alt="Tray menu showing 98% charge, about 118 hours left and both microphones muted">
+
+1. Put **hyperx-tray.exe** in a stable folder such as `%LOCALAPPDATA%\Programs\hyperx-tray`. Build it below if you only have the source.
+2. Connect the USB receiver, select adapter mode on the headset and run the executable. It runs in the tray with no main window. Running it again leaves the original instance active.
+3. Drag the battery icon from **^** to the taskbar if Windows hides it. You can also use **Settings → Personalization → Taskbar → Other system tray icons**.
+4. Right-click the battery icon and enable **Settings → Start with Windows** to launch it at each sign-in. The registration points to the current executable. Toggle it off before moving the file, then enable it from the new location.
+
+**Mute synchronization is on by default.** If the headset or a linked Windows input is muted when the app starts or reconnects, the app keeps them muted. Once synchronized, unmuting either side can open all linked inputs. Turn off **Settings → Sync microphone mute** to use the app as a read-only monitor.
+
+## Using the tray
+
+![Tray menu showing the battery percentage, hours left, mute status and notification thresholds](docs/screenshots/tray-menu.png)
+
+| Indicator | Behavior |
+| --- | --- |
+| Battery | The vertical [Segoe Fluent battery](https://learn.microsoft.com/en-us/windows/apps/design/iconography/segoe-fluent-icons-font) shows charge in 10% steps and stays centered when you mute. Hover for the exact percentage. The battery turns red at **20% or below** while discharging. A bolt indicates charging. |
+| Red badge with a white × | The headset microphone is muted. The badge follows the headset even when Windows mute sync is off. It stays hidden if the mute state is unavailable. |
+| Low battery | In **Settings → Notify at or below**, choose Off, 10%, 20%, 30%, 40% or 50%. The default is 20%. One Windows notification fires at or below that level while discharging. Charging or rising above the selected level rearms the alert. Windows notification settings and Do Not Disturb can suppress the banner. |
+| Time left | A separate row below the percentage estimates powered-on time while discharging. The estimate updates when the battery percentage changes. |
+| Microphone | The last status row shows headset and Windows mute states. **Windows mixed** means the linked inputs disagree. The [Windows mic indicator](https://support.microsoft.com/en-us/windows/privacy/windows-camera-microphone-and-privacy) can stay visible while muted if NGENUITY has the raw mic open. [Teams calls](https://support.microsoft.com/en-us/teams/meetings/mute-and-unmute-your-mic-in-microsoft-teams) can show a separate call mute control there. |
+| Disconnected | The app stays running and waits for the headset to reconnect. |
+
+**Refresh** reads the current status and finds the Windows inputs again. Turning off notifications leaves the red icon warning at 20%. **Exit** stops the current instance and leaves microphone states as they are.
+
+### How time left is estimated
+
+The initial estimate uses [HyperX’s rating of up to 120 hours on 2.4 GHz](https://hyperx.com/products/hyperx-cloud-iii-s-wireless-gaming-headset) at 50% volume with continuous playback. Volume, usage and battery age affect actual runtime.
+
+After two consecutive one-point drops, the app uses the elapsed time between them to adjust the estimate. Each valid sample contributes 25% to the moving average. Charging, disconnects and PC sleep interrupt the measurement. The app ignores intervals shorter than 5 minutes or longer than 3 hours. It saves only the average seconds per percentage point in the `SecondsPerPercent` value under `HKCU\Software\HyperX Tray`.
+
+## Compatibility and troubleshooting
+
+- Windows 11 x64. USB IDs `03F0:02CC` and `03F0:06BE` on HID usage `01C0:0001`. Tested with the 02CC receiver. One headset at a time. Bluetooth-only operation and other Cloud models are outside the current scope.
+- NGENUITY is optional. Mute sync targets the active capture endpoints named `Microphone (HyperX Cloud III S Wireless)` and `NGENUITY - Microphone (HyperX Virtual Audio Device)`. A renamed or localized input may not match. The app never switches your default devices. Discord, Teams and other in-app mute controls can be independent.
+- With the 02CC receiver and NGENUITY 3.3.1 running alone, pressing the headset button to unmute left both Windows inputs muted. Keep sync on if you want both inputs to follow the button. Playback devices, including NGENUITY Spatial, Chat and Microphone Mix, are left alone.
+- The receiver uses a [community-documented protocol](https://github.com/Tomlacko/cloud3s-web-control/blob/main/docs/PROTOCOL.md). The app takes a snapshot at startup, on reconnect, after resume and on manual refresh. It listens for battery, charging, link and mute reports without scheduled battery polling. Failed initialization gets bounded retries. If firmware misses an event, use **Refresh**.
+- If mute states disagree, check the physical mute LED and the Windows input before speaking. If a hardware mute command cannot be confirmed, the app attempts to keep the linked Windows inputs muted.
+
+## Build from source
+
+Use current stable Rust with Cargo. The Windows GNU build was tested with Rust 1.101.0. Use either the MSVC toolchain with Visual Studio C++ Build Tools and the Windows SDK, or the GNU toolchain with MinGW-w64 `dlltool.exe` and `as.exe` on PATH. [Rustup](https://rustup.rs/) installs Rust. [w64devkit](https://github.com/skeeto/w64devkit/releases) provides the GNU utilities.
+
+From the repository root in PowerShell, with the toolchain installed, run
+
+```powershell
+cargo build --release --locked
+$dir = Join-Path $env:LOCALAPPDATA 'Programs\hyperx-tray'
+New-Item -ItemType Directory -Path $dir -Force | Out-Null
+Copy-Item -LiteralPath .\target\release\hyperx-tray.exe -Destination $dir
+Start-Process -FilePath (Join-Path $dir 'hyperx-tray.exe') -WindowStyle Hidden
+```
+
+For updates, exit the running instance before copying the new build. Cargo resolves `hidapi` with its native Windows backend and Microsoft's `windows` and `windows-core` bindings from `Cargo.lock`. Only the release EXE is required to run the app.
+
+### Checks
+
+```powershell
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+# Optional read-only checks with the headset connected and powered on
+cargo test --locked -- --ignored --nocapture
+```
+
+For a manual smoke test, leave any calls first. Confirm the physical button changes the tooltip and both Windows inputs. Then change the mute setting in Windows and check the physical LED. Power-cycle the headset while muted and confirm reconnection preserves mute.
+
+### Platform boundary
+
+`src/state.rs` parses device events and implements alert and mute rules. `src/headset.rs` handles HID transport with no Windows API calls. `src/windows/` owns the event loop, tray, Core Audio, settings and startup. A Linux port can reuse the first two modules with a Linux backend for `hidapi` and replace the Windows module.
+
+## Removal
+
+Disable **Settings → Start with Windows**, choose **Exit**, then delete the executable. The sign-in entry is `HyperX Tray` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Optional preferences are under `HKCU\Software\HyperX Tray`. Removing that preferences key resets the toggles.

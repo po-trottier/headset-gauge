@@ -1,0 +1,373 @@
+mod audio;
+mod icons;
+mod prefs;
+mod tray;
+
+use crate::{
+    headset::Receiver,
+    state::{Discharge, Event, LowAlert, Status, sync_target},
+};
+use std::{
+    cell::RefCell,
+    sync::{OnceLock, mpsc::TryRecvError},
+    time::Instant,
+};
+use windows::{
+    Win32::{
+        Foundation::*,
+        System::{Com::*, LibraryLoader::GetModuleHandleW, Threading::CreateMutexW},
+        UI::{HiDpi::*, WindowsAndMessaging::*},
+    },
+    core::{HSTRING, Result, w},
+};
+
+const TRAY: u32 = WM_APP + 1;
+const USB: u32 = WM_APP + 2;
+const AUDIO: u32 = WM_APP + 3;
+const REDRAW: u32 = WM_APP + 4;
+const RESCAN: usize = 1;
+const RETRY: usize = 2;
+static TASKBAR: OnceLock<u32> = OnceLock::new();
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+fn wake(window: isize, message: u32) {
+    unsafe {
+        let _ = PostMessageW(Some(HWND(window as _)), message, WPARAM(0), LPARAM(0));
+    }
+}
+
+#[derive(Default)]
+struct App {
+    window: HWND,
+    receiver: Option<Receiver>,
+    inputs: Option<audio::Inputs>,
+    status: Status,
+    discharge: Discharge,
+    seconds_per_percent: u32,
+    synced: Option<bool>,
+    alert: LowAlert,
+    retries: u8,
+}
+
+impl App {
+    fn refresh(&mut self) {
+        let window = self.window.0 as isize;
+        self.synced = None;
+        if self.receiver.is_none() {
+            self.receiver = Receiver::open(move || wake(window, USB));
+        }
+        let snapshot = self.receiver.as_ref().and_then(Receiver::snapshot);
+        let status = snapshot.unwrap_or_default();
+        if self.status.battery != status.battery || self.status.charging != status.charging {
+            self.discharge = Discharge::default();
+        }
+        self.status = status;
+        self.inputs = audio::Inputs::connect(window).ok();
+        self.sync();
+        let missing = snapshot.is_none()
+            || (self.status.connected
+                && (self.status.battery.is_none()
+                    || self.status.charging.is_none()
+                    || self.status.muted.is_none()
+                    || self
+                        .inputs
+                        .as_ref()
+                        .and_then(|i| i.states().ok())
+                        .is_none_or(|v| v.is_empty())));
+        if missing && self.retries < 3 {
+            self.retries += 1;
+            schedule(self.window, RETRY, 2000 * u32::from(self.retries));
+        } else {
+            unsafe {
+                let _ = KillTimer(Some(self.window), RETRY);
+            }
+        }
+    }
+
+    fn sync(&mut self) {
+        let previous = self.synced.take();
+        if !prefs::sync_enabled() {
+            return;
+        }
+        let (Some(rx), Some(inputs), Some(hw)) = (&self.receiver, &self.inputs, self.status.muted)
+        else {
+            return;
+        };
+        let Ok(states) = inputs.states() else { return };
+        if states.is_empty() {
+            return;
+        }
+        let desired = sync_target(hw, &states, previous);
+        if hw != desired {
+            self.status.muted = rx.set_mute(desired);
+            if self.status.muted != Some(desired) {
+                // Keep the Windows mics closed if the receiver didn't confirm unmute.
+                let _ = inputs.set(true);
+                return;
+            }
+        }
+        if inputs.set(desired).is_ok()
+            && inputs
+                .states()
+                .is_ok_and(|v| v.iter().all(|m| *m == desired))
+        {
+            self.synced = Some(desired);
+        }
+    }
+
+    fn on_usb(&mut self) {
+        while let Some(rx) = &self.receiver {
+            match rx.events.try_recv() {
+                Ok(Event::Link(true)) => {
+                    self.discharge = Discharge::default();
+                    self.retries = 0;
+                    self.refresh();
+                }
+                Ok(Event::Link(false)) => {
+                    self.status = Status::default();
+                    self.synced = None;
+                }
+                Ok(_) if !self.status.connected => self.refresh(),
+                Ok(Event::Battery(level)) => {
+                    if let Some(seconds) = self.discharge.sample(self.status, level, Instant::now())
+                    {
+                        self.seconds_per_percent = (3 * self.seconds_per_percent + seconds) / 4;
+                        let _ = prefs::save_rate(self.seconds_per_percent);
+                    }
+                    self.status.battery = Some(level);
+                }
+                Ok(Event::Charging(value)) => {
+                    if value {
+                        self.discharge = Discharge::default();
+                    }
+                    self.status.charging = Some(value);
+                }
+                Ok(Event::Muted(value)) => {
+                    if self.status.muted != Some(value) {
+                        self.status.muted = if value { Some(true) } else { rx.mute_state() };
+                        self.sync();
+                    }
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.receiver = None;
+                    self.status = Status::default();
+                    self.synced = None;
+                    schedule(self.window, RESCAN, 800);
+                }
+            }
+        }
+    }
+
+    fn mic_text(&self) -> String {
+        let device = match self.status.muted {
+            Some(true) => "Mic muted",
+            Some(false) => "Mic unmuted",
+            None => "Mic unavailable",
+        };
+        let states = self.inputs.as_ref().and_then(|i| i.states().ok());
+        let win = match states.as_deref() {
+            None | Some([]) => "unavailable",
+            Some(v) if v.iter().all(|&x| x) => "muted",
+            Some(v) if v.iter().all(|&x| !x) => "unmuted",
+            _ => "mixed",
+        };
+        format!("{device} · Windows {win}")
+    }
+
+    fn summary(&self) -> String {
+        format!(
+            "Cloud III S · {}\n{}",
+            self.status.battery_text(self.seconds_per_percent),
+            self.mic_text(),
+        )
+    }
+
+    fn draw(&mut self) {
+        if tray::render(self.window, self.status, &self.summary()).is_err() {
+            schedule(self.window, REDRAW as usize, 3000);
+            return;
+        }
+        if self.alert.update(self.status, prefs::threshold()) {
+            tray::notify(
+                self.window,
+                "HyperX Cloud III S · Low battery",
+                &format!(
+                    "{}% remaining. Connect the charging cable.",
+                    self.status.battery.unwrap()
+                ),
+            );
+        }
+    }
+
+    fn command(&mut self, id: usize) -> Result<()> {
+        match id {
+            tray::REFRESH => {
+                self.retries = 0;
+                self.refresh()
+            }
+            tray::STARTUP => prefs::toggle_startup()?,
+            tray::SYNC => {
+                prefs::toggle_sync()?;
+                self.refresh()
+            }
+            tray::OFF => prefs::set_threshold(0)?,
+            level if crate::state::ALERT_LEVELS.contains(&level) => {
+                prefs::set_threshold(level as u8)?
+            }
+            tray::EXIT => unsafe { PostQuitMessage(0) },
+            _ => return Ok(()),
+        }
+        self.draw();
+        Ok(())
+    }
+}
+
+fn schedule(window: HWND, id: usize, delay: u32) {
+    unsafe {
+        SetTimer(Some(window), id, delay, None);
+    }
+}
+
+fn with_app(f: impl FnOnce(&mut App)) {
+    APP.with(|cell| {
+        if let Ok(mut slot) = cell.try_borrow_mut()
+            && let Some(app) = slot.as_mut()
+        {
+            f(app);
+        }
+    });
+}
+
+unsafe extern "system" fn procedure(window: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match msg {
+        TRAY if matches!(l.0 as u32, WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU) => {
+            let mut summary = String::new();
+            with_app(|app| summary = app.summary());
+            if let Ok(cmd) = tray::menu(window, &summary) {
+                with_app(|app| {
+                    if let Err(e) = app.command(cmd) {
+                        tray::notify(window, "Unable to save setting", &e.to_string());
+                    }
+                });
+            }
+        }
+        USB | AUDIO | REDRAW => with_app(|app| {
+            if msg == USB {
+                app.on_usb()
+            }
+            if msg == AUDIO {
+                app.sync()
+            }
+            app.draw();
+        }),
+        WM_DEVICECHANGE if w.0 as u32 == DBT_DEVNODES_CHANGED => schedule(window, RESCAN, 900),
+        WM_POWERBROADCAST if w.0 as u32 == PBT_APMRESUMEAUTOMATIC => {
+            with_app(|app| app.discharge = Discharge::default());
+            schedule(window, RESCAN, 1200);
+            return LRESULT(1);
+        }
+        WM_TIMER => {
+            unsafe {
+                let _ = KillTimer(Some(window), w.0);
+            }
+            with_app(|app| {
+                if w.0 == RESCAN {
+                    app.retries = 0;
+                }
+                if matches!(w.0, RESCAN | RETRY) {
+                    app.refresh();
+                }
+                app.draw();
+            });
+        }
+        WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DPICHANGED | WM_DISPLAYCHANGE => {
+            wake(window.0 as isize, REDRAW)
+        }
+        _ if TASKBAR.get() == Some(&msg) => wake(window.0 as isize, REDRAW),
+        WM_DESTROY | WM_CLOSE => unsafe { PostQuitMessage(0) },
+        _ => return unsafe { DefWindowProcW(window, msg, w, l) },
+    }
+    LRESULT(0)
+}
+
+fn message_loop() -> Result<()> {
+    unsafe {
+        let instance = GetModuleHandleW(None)?.into();
+        let name = w!("HyperX Tray");
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(procedure),
+            hInstance: instance,
+            lpszClassName: name,
+            ..Default::default()
+        };
+        if RegisterClassW(&class) == 0 {
+            return Err(windows::core::Error::from_thread());
+        }
+        let _ = TASKBAR.set(RegisterWindowMessageW(w!("TaskbarCreated")));
+        // A hidden top-level window receives Explorer, USB and power broadcasts.
+        let window = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            name,
+            name,
+            WS_OVERLAPPED,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance),
+            None,
+        )?;
+        APP.set(Some(App {
+            window,
+            seconds_per_percent: prefs::rate(),
+            ..Default::default()
+        }));
+        with_app(|app| {
+            app.refresh();
+            app.draw();
+        });
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+            DispatchMessageW(&msg);
+        }
+        APP.set(None);
+        tray::remove(window);
+        let _ = DestroyWindow(window);
+    }
+    Ok(())
+}
+
+fn start() -> Result<()> {
+    unsafe {
+        let mutex = CreateMutexW(None, false, w!("Local\\HyperXTray.SingleInstance"))?;
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            let _ = CloseHandle(mutex);
+            return Ok(());
+        }
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+        let result = message_loop();
+        CoUninitialize();
+        let _ = CloseHandle(mutex);
+        result
+    }
+}
+
+pub fn run() {
+    if let Err(error) = start() {
+        unsafe {
+            MessageBoxW(
+                None,
+                &HSTRING::from(error.to_string()),
+                w!("HyperX Tray"),
+                MB_ICONERROR,
+            );
+        }
+    }
+}
