@@ -2,12 +2,12 @@
 
 This table describes the **multi-headset branch**. Published versions through v1.1.1 support only the Cloud III S Wireless.
 
-**19 model entries across 8 brands** map to 22 profiles and 34 USB IDs. Variants such as the Nova 7, 7P and 7X have separate entries. The three extra profiles handle firmware differences. The list combines recommendations from [Tom’s Hardware](https://www.tomshardware.com/best-picks/best-wireless-headsets) and [RTINGS](https://www.rtings.com/headphones/reviews/best/wireless-gaming-headsets) with related models that have documented receiver protocols. It is not a sales ranking.
+**20 models across 8 brands** map to 23 profiles and 34 USB IDs. Variants such as the Nova 7, 7P and 7X have separate entries. The three extra profiles handle firmware differences. The list combines recommendations from [Tom’s Hardware](https://www.tomshardware.com/best-picks/best-wireless-headsets) and [RTINGS](https://www.rtings.com/headphones/reviews/best/wireless-gaming-headsets) with related models that have documented receiver protocols. It is not a sales ranking.
 
 ## What has been tested
 
 - **Physical test** on Windows 11 with a HyperX Cloud III S Wireless and USB receiver `03F0:02CC`. The branch read charge, charging state, hardware mute and two Windows input states, calculated runtime and registered a temporary tray icon. The automated check does not change mute or exercise the physical button.
-- **Experimental** for every other receiver, including `03F0:06BE`. [Simulated HID exchanges](../src/protocols/fixtures.rs) exercise outgoing commands and decoding for all 22 profiles. Additional tests cover invalid reports, device selection, removal, independent estimates, alerts and microphone ownership. Synthetic data cannot confirm that Windows exposes the expected collection, a particular firmware replies, or another app shares access.
+- **Experimental** for every other receiver, including `03F0:06BE`. [Simulated HID exchanges](../src/protocols/fixtures.rs) exercise outgoing commands and decoding for all 23 profiles. Additional tests cover invalid reports, device selection, removal, independent estimates, alerts and microphone ownership. Synthetic data cannot confirm that Windows exposes the expected collection, a particular firmware replies, or another app shares access.
 - **Windows only**. Connect the specified USB receiver or base in PC mode. Bluetooth-only connections, direct charging cables, other product IDs and arbitrary console variants are outside this table.
 
 ## Receiver matrix
@@ -32,7 +32,8 @@ USB IDs are hexadecimal. Hours are starting estimates based on advertised runtim
 | SteelSeries Arctis Nova 7X | `1038:2206, 22A4, 22A5` | 38 | Battery. First two IDs report 25% steps. |
 | [SteelSeries Arctis Nova 7 Gen 2](https://steelseries.com/gaming-headsets/arctis-nova-7-gen-2/specifications) | `1038:227E` | 50 | Battery. This ID only. |
 | [SteelSeries Arctis Nova 5](https://www.tomshardware.com/peripherals/gaming-headsets/steelseries-arctis-nova-5-wireless-review) | `1038:2232, 2253` | 50 | Battery. Uses the 2.4 GHz rating. |
-| [SteelSeries Arctis Nova 3P/3X Wireless](https://steelseries.com/press/155-steelseries-unveils-the-arctis-nova-3-wireless-series-headsets-x-arctis) | `1038:2269, 226D` | 30 | Battery. Wireless variants only. |
+| [SteelSeries Arctis Nova 3P Wireless](https://steelseries.com/press/155-steelseries-unveils-the-arctis-nova-3-wireless-series-headsets-x-arctis) | `1038:2269` | 30 | Battery. Wireless only. |
+| [SteelSeries Arctis Nova 3X Wireless](https://steelseries.com/press/155-steelseries-unveils-the-arctis-nova-3-wireless-series-headsets-x-arctis) | `1038:226D` | 30 | Battery. Wireless only. |
 | [SteelSeries Arctis Nova Pro Omni](https://steelseries.com/gaming-headsets/arctis-nova-pro-omni) | `1038:2290` | — | Battery. Runtime needs measured data. Hub offline detection is provisional. |
 | [Turtle Beach Stealth 600 Gen 3 PC](https://www.turtlebeach.com/products/stealth-600-headset) | `10F5:224C` | 80 | Level only. Requires a 62-byte FF13 receiver. |
 

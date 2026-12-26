@@ -1,7 +1,7 @@
-use super::{Collection, Profile, Usb};
+use crate::devices::{Collection, Profile, Usb};
 use crate::{core::battery::BatteryProfile, protocols::corsair};
 
-pub const PROFILES: &[Profile] = &[Profile::monitor(
+pub const PROFILE: Profile = Profile::monitor(
     "corsair.void-v2",
     "Corsair",
     "VOID Wireless v2",
@@ -15,4 +15,4 @@ pub const PROFILES: &[Profile] = &[Profile::monitor(
     ),
     BatteryProfile::hours(70),
     corsair::void_v2,
-)];
+);

@@ -2,7 +2,7 @@
 
 Monitor wireless headset batteries from the Windows 11 system tray. Hover over the icon to see the charge and estimated time left. Get low-battery alerts and sync microphone mute on supported headsets.
 
-**[Check your receiver and available features](docs/compatibility.md)** · 19 model entries across 8 brands. The Cloud III S has been tested on hardware. Other models are experimental and have simulated protocol tests.
+**[Check your receiver and available features](docs/compatibility.md)** · 20 models across 8 brands. The Cloud III S has been tested on hardware. Other models are experimental and have simulated protocol tests.
 
 This branch adds multi-headset support. **[Releases through v1.1.1](https://github.com/po-trottier/headset-gauge/releases) support the Cloud III S only.** [Build this branch](#build-from-source) to try the other profiles.
 
@@ -105,7 +105,7 @@ Update the version in `Cargo.toml` and run `cargo check` to refresh `Cargo.lock`
 
 ## Adding a headset
 
-Profiles are small Rust modules compiled into the app. A new model that speaks an existing protocol needs a profile entry and a test. [Follow the contributor guide](docs/adding-a-headset.md) for USB matching, battery ratings, report fields, custom queries and verification.
+Each [manufacturer](src/devices) has a folder with one Rust file per model. Its `mod.rs` registers those profiles. A new model that speaks an existing protocol needs a profile entry and a test. [Follow the contributor guide](docs/adding-a-headset.md) for USB matching, battery ratings, report fields, custom queries and verification.
 
 ## Removal
 

@@ -147,7 +147,7 @@ fn registered_profiles_read_battery_with_the_expected_commands() {
                 io.expect(2, &[&[0, 0xb0]]);
                 result
             }
-            "steelseries.nova3" | "steelseries.nova5" => {
+            "steelseries.nova3p" | "steelseries.nova3x" | "steelseries.nova5" => {
                 io.reply(&[0xb0, 1, 0, 50, 0]);
                 let result = read();
                 io.expect(2, &[&[0, 0xb0]]);

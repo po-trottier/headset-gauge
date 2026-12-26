@@ -1,6 +1,6 @@
 // Fictional input-only headset. Compiled for tests, never registered for discovery.
-use super::{Collection, Field, Profile, Protocol, Usb};
 use crate::core::battery::BatteryProfile;
+use crate::devices::{Collection, Field, Profile, Protocol, Usb};
 
 pub const PROFILE: Profile = Profile {
     brand: "Example",

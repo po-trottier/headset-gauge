@@ -1,7 +1,7 @@
-use super::{Collection, Profile, Usb};
+use crate::devices::{Collection, Profile, Usb};
 use crate::{core::battery::BatteryProfile, protocols::airoha};
 
-pub const PROFILES: &[Profile] = &[Profile::monitor(
+pub const PROFILE: Profile = Profile::monitor(
     "turtle_beach.stealth-600-gen3",
     "Turtle Beach",
     "Stealth 600 Gen 3 PC",
@@ -17,4 +17,4 @@ pub const PROFILES: &[Profile] = &[Profile::monitor(
     BatteryProfile::hours(80),
     airoha::race,
 )
-.with_input_report()];
+.with_input_report();

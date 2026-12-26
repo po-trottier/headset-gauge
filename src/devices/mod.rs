@@ -1,9 +1,9 @@
-mod astro;
 mod audeze;
 mod corsair;
 #[cfg(test)]
 mod example;
 mod hyperx;
+mod logitech;
 mod razer;
 mod sony;
 mod steelseries;
@@ -15,7 +15,7 @@ use crate::protocols::{Io, Snapshot};
 pub fn profiles() -> impl Iterator<Item = &'static Profile> {
     [
         hyperx::PROFILES,
-        astro::PROFILES,
+        logitech::PROFILES,
         audeze::PROFILES,
         corsair::PROFILES,
         razer::PROFILES,
