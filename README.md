@@ -8,9 +8,9 @@ Requires the 2.4 GHz USB receiver. Runs as a single executable with no service, 
 
 ## Quick start
 
-<img align="right" src="docs/screenshots/status.png" width="300" alt="Tray menu showing 98% charge, about 118 hours left and both microphones muted">
+<img align="right" src="docs/screenshots/battery-status.png" width="300" alt="Tray menu showing 98% charge, About 118 hours left and both microphones muted">
 
-1. Put **hyperx-tray.exe** in a stable folder such as `%LOCALAPPDATA%\Programs\hyperx-tray`. Build it below if you only have the source.
+1. [Download hyperx-tray.exe for Windows 11 x64](https://github.com/po-trottier/hyperx-tray/releases/latest/download/hyperx-tray.exe) and save it in a stable folder such as `%LOCALAPPDATA%\Programs\hyperx-tray`.
 2. Connect the USB receiver, select adapter mode on the headset and run the executable. It runs in the tray with no main window. Running it again leaves the original instance active.
 3. Drag the battery icon from **^** to the taskbar if Windows hides it. You can also use **Settings → Personalization → Taskbar → Other system tray icons**.
 4. Right-click the battery icon and enable **Settings → Start with Windows** to launch it at each sign-in. The registration points to the current executable. Toggle it off before moving the file, then enable it from the new location.
@@ -19,7 +19,7 @@ Requires the 2.4 GHz USB receiver. Runs as a single executable with no service, 
 
 ## Using the tray
 
-![Tray menu showing the battery percentage, hours left, mute status and notification thresholds](docs/screenshots/tray-menu.png)
+![Tray menu showing About 118 hours left, mute status and the notification thresholds](docs/screenshots/notification-settings.png)
 
 | Indicator | Behavior |
 | --- | --- |
@@ -73,6 +73,10 @@ cargo test --locked -- --ignored --nocapture
 ```
 
 For a manual smoke test, leave any calls first. Confirm the physical button changes the tooltip and both Windows inputs. Then change the mute setting in Windows and check the physical LED. Power-cycle the headset while muted and confirm reconnection preserves mute.
+
+### Publishing a release
+
+Update the version in `Cargo.toml`, run `cargo check` to refresh `Cargo.lock`, then commit both files with the release changes. Push the commit to `main` and push a matching tag such as `v1.0.0`. The [release workflow](.github/workflows/release.yml) tests the app, builds the Windows x64 executable and attaches it to a [GitHub Release](https://github.com/po-trottier/hyperx-tray/releases).
 
 ### Platform boundary
 
