@@ -88,7 +88,7 @@ For a manual smoke test, leave any calls first. Confirm the physical button chan
 
 ### Publishing a release
 
-Update the version in `Cargo.toml`, run `cargo check` to refresh `Cargo.lock`, then commit both files with the release changes. Push the commit to `main` and push a matching tag such as `v1.0.0`. The [release workflow](.github/workflows/release.yml) tests the app, builds the Windows x64 executable and attaches it to a [GitHub Release](https://github.com/po-trottier/hyperx-tray/releases).
+Update the version in `Cargo.toml` and run `cargo check` to refresh `Cargo.lock`. Write a short summary of user-visible changes and upgrade instructions in `docs/releases/vX.Y.Z.md` using the new version number. See [v1.1.1](docs/releases/v1.1.1.md) for an example. Commit the changes, push `main` first, then push the matching `vX.Y.Z` tag. The [release workflow](.github/workflows/release.yml) checks the version and notes, runs the tests and publishes the notes and Windows x64 executable together on [GitHub Releases](https://github.com/po-trottier/hyperx-tray/releases).
 
 ### Platform boundary
 

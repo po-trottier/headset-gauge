@@ -20,12 +20,16 @@ jobs:
       - name: Update stable Rust
         run: rustup update stable --no-self-update
 
-      - name: Check release version
+      - name: Check release version and notes
         run: |
           $metadata = cargo +stable metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
           $version = $metadata.packages[0].version
           if ($env:GITHUB_REF_NAME -cne "v$version") {
             throw "Tag $env:GITHUB_REF_NAME does not match Cargo version $version"
+          }
+          $notes = "docs/releases/$env:GITHUB_REF_NAME.md"
+          if ([string]::IsNullOrWhiteSpace((Get-Content -LiteralPath $notes -Raw))) {
+            throw "Add release notes in $notes"
           }
 
       - name: Test battery and mute logic
@@ -41,5 +45,4 @@ jobs:
           gh release create "$env:GITHUB_REF_NAME"
           target/x86_64-pc-windows-msvc/release/hyperx-tray.exe
           --verify-tag --title "HyperX Tray $env:GITHUB_REF_NAME"
-          --notes 'Download **hyperx-tray.exe** for Windows 11 x64. Run it with the Cloud III S Wireless USB receiver connected.'
-          --generate-notes
+          --notes-file "docs/releases/$env:GITHUB_REF_NAME.md"
