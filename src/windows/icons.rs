@@ -57,20 +57,23 @@ fn mute_badge(pixels: &mut [u8], size: i32, light: bool) {
     for (i, pixel) in pixels.iter_mut().enumerate() {
         let x = 5.0 - ((size - 1 - i as i32 % size) as f32 + 0.5) / scale;
         let y = 13.0 - ((size - 1 - i as i32 / size) as f32 + 0.5) / scale;
-        if x < -5.0 || y < -1.2 {
+        if x < -7.0 || y < -2.0 {
             continue;
         }
         let capsule = x.hypot(((y - 4.0).abs() - 2.0).max(0.0)) - 2.0;
-        let cradle = ((x.hypot((y - 6.0).max(0.0)) - 3.8).abs() - 0.8).max(5.0 - y);
+        let cradle = (x.hypot((y - 6.0).max(0.0)) - 3.8).hypot((5.8 - y).max(0.0)) - 0.8;
         let stem = (x.abs() - 0.85).max(9.5 - y);
         let mic = capsule.min(cradle).min(stem);
         let t = ((y - x - 6.0) * 0.5).clamp(-4.25, 4.25);
         let slash = (x + t).hypot(y - t - 6.0) - 0.75;
-        if mic < 1.2 || slash < 1.0 || (5.0..10.0).contains(&y) {
-            // Cut a narrow gap on either side of the slash.
-            let d = slash.min(mic.max(0.7 - slash));
-            let alpha = (0.5 - d * scale).clamp(0.0, 1.0);
+        let d = slash.min(mic.max(0.7 - slash));
+        let alpha = (0.5 - d * scale).clamp(0.0, 1.0);
+        if alpha > 0.0 {
             *pixel = [b, g, r, (255.0 * alpha) as u8];
+        } else {
+            // Use the very same contour for the transparent border and the red ink.
+            let remaining = (0.5 + (d - 0.9) * scale).clamp(0.0, 1.0);
+            pixel[3] = (pixel[3] as f32 * remaining) as u8;
         }
     }
 }
@@ -166,9 +169,12 @@ mod tests {
                         let [_, g, r, a] = muted[y * width + center];
                         assert!(r > g && a >= 127);
                     }
-                    // Leave the left half of the gauge and the top of the battery untouched.
+                    // Only the transparent border crosses the center of the gauge.
                     for (i, (m, p)) in muted.iter().zip(normal).enumerate() {
-                        if i % width < width / 2 || i / width < width / 4 {
+                        if i % width < width / 2 {
+                            assert_eq!(m[..3], p[..3]);
+                        }
+                        if i % width < width * 9 / 20 || i / width < width / 4 {
                             assert_eq!(m, p);
                         }
                     }
@@ -179,6 +185,35 @@ mod tests {
                             .any(|(m, p)| m[2] > m[1] && m[3] >= 200 && p[3] == 0)
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn transparent_border_follows_the_microphone_and_slash() {
+        let mut pixels = vec![255; 80 * 80 * 4];
+        mute_badge(&mut pixels, 80, false);
+        let (pixels, _) = pixels.as_chunks::<4>();
+        let ink: Vec<_> = pixels
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p[1] < p[2] && p[3] >= 128)
+            .map(|(i, _)| i)
+            .collect();
+        for (i, p) in pixels.iter().enumerate() {
+            if p[1] < p[2] {
+                continue;
+            }
+            let distance = ink
+                .iter()
+                .map(|j| (i % 80).abs_diff(j % 80).pow(2) + (i / 80).abs_diff(j / 80).pow(2))
+                .min()
+                .unwrap();
+            // At this scale the gap is 3.6 pixels, plus antialiasing.
+            if distance <= 3 * 3 {
+                assert!(p[3] < 128);
+            } else if distance > 5 * 5 {
+                assert_eq!(p[3], 255);
             }
         }
     }

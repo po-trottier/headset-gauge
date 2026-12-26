@@ -4,7 +4,7 @@ See the **HyperX Cloud III S Wireless** battery level and microphone mute state 
 
 Requires the 2.4 GHz USB receiver. Runs as a single executable with no service, audio capture, network access or scheduled battery polling.
 
-<img src="docs/screenshots/tray-icons.png" width="737" alt="Tray icons for unmuted, muted with a red crossed-out microphone, charging, low battery and disconnected states">
+<img src="docs/screenshots/tray-icons.png?v=92633607" width="737" alt="Tray icons for unmuted, muted with a red crossed-out microphone, charging, low battery and disconnected states">
 
 ## Quick start
 
