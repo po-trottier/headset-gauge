@@ -4,7 +4,7 @@ Monitor wireless headset batteries from the Windows 11 system tray. Hover over t
 
 **[Check your receiver and available features](docs/compatibility.md)** · 20 models across 8 brands. The Cloud III S has been tested on hardware. Other models are experimental and have simulated protocol tests.
 
-This branch adds multi-headset support. **[Releases through v1.1.1](https://github.com/po-trottier/headset-gauge/releases) support the Cloud III S only.** [Build this branch](#build-from-source) to try the other profiles.
+[Version 2.0.0](docs/releases/v2.0.0.md) adds multi-headset support. **[Releases through v1.1.1](https://github.com/po-trottier/headset-gauge/releases) support the Cloud III S only.** [Build this branch](#build-from-source) to try the other profiles.
 
 One native Rust executable. No service, audio recording or network access. Requires a supported USB receiver or base station.
 
